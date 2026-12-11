@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AI Cake Monitor</title><meta name="theme-color" content="#0b0f17">
+<meta name="description" content="JP3's AI Cake monitor: 200-day EMA, technicals, next-quad fit, Street consensus, legendary-investor 13F positioning and an objective score. Research only.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎂</text></svg>">
+<link rel="stylesheet" href="app.css">
+</head><body>
+<header class="top">
+  <div class="brand"><span class="logo">🎂</span><div><h1>AI Cake Monitor</h1><div class="sub" id="asof">Loading…</div></div></div>
+  <nav class="views" role="tablist">
+    <button class="view on" data-view="stocks">Stocks</button>
+    <button class="view" data-view="legends">Legendary Investors</button>
+    <button class="view" data-view="method">Methodology</button>
+  </nav>
+</header>
+<section id="quad" class="quad"></section>
+<section id="kpis" class="kpis"></section>
+<main>
+  <section id="v-stocks" class="pane">
+    <div class="layers" id="layers"></div>
+    <div class="filters">
+      <input id="q" type="search" placeholder="Search ticker or name" autocomplete="off">
+      <select id="f-call"><option value="">All calls</option><option>Buy</option><option>Hold</option><option>Sell</option></select>
+      <select id="f-quad"><option value="">All next-quad fits</option><option>Tailwind</option><option>Neutral</option><option>Headwind</option></select>
+      <select id="f-ema"><option value="">Above &amp; below 200-EMA</option><option value="above">Above 200-EMA</option><option value="below">Below 200-EMA</option></select>
+      <select id="f-inv"><option value="">Any superinvestor</option></select>
+      <button id="btn-weights" class="ghost">⚖️ Weights</button>
+    </div>
+    <div id="weights" class="weights" hidden></div>
+    <div class="tablewrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+    <p class="foot" id="count"></p>
+  </section>
+  <section id="v-legends" class="pane" hidden></section>
+  <section id="v-method" class="pane" hidden></section>
+</main>
+<aside id="drawer" class="drawer" aria-hidden="true"><div class="dr-in"><button class="close" id="dr-close" aria-label="Close">✕</button><div id="dr-body"></div></div></aside>
+<div id="scrim" class="scrim" hidden></div>
+<footer class="disc" id="disc"></footer>
+<script src="app.js"></script>
+</body></html>
