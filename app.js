@@ -40,7 +40,12 @@ function renderKpis(rows){
   const avg=all.reduce((a,s)=>a+s._score,0)/all.length;
   const lp=D.integrity.thirteenf_newest_period;
   const k=(a,b,n='')=>`<div class="kpi"><div class="k">${a}</div><div class="v">${b}</div><div class="n">${n}</div></div>`;
-  $('#kpis').innerHTML=k('Tickers',all.length,'5 AI Cake layers')+k('Above 200-EMA',`<span class="pos">${ab}</span> / <span class="neg">${all.length-ab}</span>`,'above / below')+
+  const cur=$('#f-ema')?$('#f-ema').value:'';
+  const emaCard=`<div class="kpi kpi-ema" id="kpi-ema"><div class="k">200-day EMA breadth</div><div class="ema-pills">
+    <button class="ema-pill above ${cur==='above'?'on':''}" data-ema="above" aria-pressed="${cur==='above'}" title="Show tickers above their 200-day EMA (click again to show all)"><b>${ab}</b><span>▲ Above</span></button>
+    <button class="ema-pill below ${cur==='below'?'on':''}" data-ema="below" aria-pressed="${cur==='below'}" title="Show tickers below their 200-day EMA (click again to show all)"><b>${all.length-ab}</b><span>▼ Below</span></button>
+   </div><div class="n">${cur?`Showing ${cur} only · click again for all`:'tap Above / Below to filter'}</div></div>`;
+  $('#kpis').innerHTML=k('Tickers',all.length,'5 AI Cake layers')+emaCard+
    k('Buy · Hold · Sell',`<span style="color:var(--buy)">${c.Buy}</span> · <span style="color:var(--hold)">${c.Hold}</span> · <span style="color:var(--sell)">${c.Sell}</span>`,'objective score calls')+
    k('Next-quad fit',`<span style="color:var(--tail)">${qf.Tailwind}</span> · ${qf.Neutral} · <span style="color:var(--head)">${qf.Headwind}</span>`,'tailwind · neutral · headwind')+
    k('Avg score',avg.toFixed(1),'0–100 composite')+k('Latest 13F',qlabel(lp),'period '+lp)+k('Legends tracked',D.legends.length,'SEC 13F-HR filers');
@@ -59,10 +64,24 @@ function bind(){
   $$('.view').forEach(b=>b.onclick=()=>{$$('.view').forEach(x=>x.classList.toggle('on',x===b));['stocks','legends','method'].forEach(v=>$('#v-'+v).hidden=v!==b.dataset.view)});
   $('#layers').onclick=e=>{const b=e.target.closest('.layer');if(!b)return;state.layer=b.dataset.l;renderLayers();renderTable()};
   ['#q','#f-call','#f-quad','#f-ema','#f-inv'].forEach(s=>$(s).addEventListener('input',renderTable));
+  $('#f-ema-seg').addEventListener('click',e=>{const b=e.target.closest('button[data-ema]');if(!b)return;setEma(b.dataset.ema,false)});
+  $('#kpis').addEventListener('click',e=>{const b=e.target.closest('.ema-pill');if(!b)return;const v=b.dataset.ema;setEma($('#f-ema').value===v?'':v,true)});
   $('#btn-weights').onclick=()=>{$('#weights').hidden=!$('#weights').hidden};
   $('#weights').addEventListener('input',e=>{const k=e.target.dataset.w;if(!k)return;W[k]=+e.target.value;localStorage.setItem('acm-w',JSON.stringify(W));renderWeights();recompute()});
   $('#weights').addEventListener('click',e=>{if(e.target.id==='w-reset'){W={...DEF};localStorage.removeItem('acm-w');renderWeights();recompute()}});
   $('#dr-close').onclick=closeDrawer;$('#scrim').onclick=closeDrawer;document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawer()});
+}
+// Single source of truth for the 200-EMA filter: #f-ema select; the KPI pills and the filter-bar segments mirror it.
+function setEma(v,scroll){
+$('#f-ema').value=v;syncEmaControls();renderTable();
+  if(v&&scroll){const t=state.layer!=='All'||$('#q').value.trim()||$('#f-call').value||$('#f-quad').value||$('#f-inv').value;
+    setTimeout(()=>{const el=$('.tablewrap');el.scrollIntoView({behavior:'smooth',block:'start'});},0)}
+}
+function syncEmaControls(){
+  const v=$('#f-ema').value;
+  $$('.ema-pill').forEach(b=>{const on=b.dataset.ema===v;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+  $$('#f-ema-seg button').forEach(b=>b.classList.toggle('on',b.dataset.ema===v));
+  const n=$('#kpi-ema .n');if(n)n.textContent=v?`Showing ${v} only · click again for all`:'tap Above / Below to filter';
 }
 function recompute(){D.stocks.forEach(s=>{s._score=scoreOf(s);s._call=callOf(s._score)});renderKpis();renderTable()}
 const COLS=[
@@ -82,7 +101,7 @@ function renderTable(){
   $('#tbl thead').innerHTML='<tr>'+COLS.map(c=>`<th class="${c[2]}" data-k="${c[0]}">${c[1]} <span class="ar">${state.sort===c[0]?(state.dir>0?'▲':'▼'):''}</span></th>`).join('')+'</tr>';
   $$('#tbl th').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(state.sort===k)state.dir*=-1;else{state.sort=k;state.dir=['ticker','layer','trend','rating'].includes(k)?1:-1}renderTable()});
   const fi=$('#f-inv').value;
-  const r=rows();
+  const r=rows();syncEmaControls();
   $('#tbl tbody').innerHTML=r.map(s=>{const p=s.price,st=s.street,ls=s.legend_summary;
     const invNote=fi?(()=>{const l=s.legends.find(x=>x.code===fi);return l?` <span class="b ${l.action||'HELD'}">${l.action||''}</span>`:''})():'';
     return `<tr data-t="${s.ticker}">

@@ -21,7 +21,8 @@
       <input id="q" type="search" placeholder="Search ticker or name" autocomplete="off">
       <select id="f-call"><option value="">All calls</option><option>Buy</option><option>Hold</option><option>Sell</option></select>
       <select id="f-quad"><option value="">All next-quad fits</option><option>Tailwind</option><option>Neutral</option><option>Headwind</option></select>
-      <select id="f-ema"><option value="">Above &amp; below 200-EMA</option><option value="above">Above 200-EMA</option><option value="below">Below 200-EMA</option></select>
+      <div class="seg" id="f-ema-seg" role="group" aria-label="200-day EMA filter"><button data-ema="" class="on">All</button><button data-ema="above">▲ Above 200</button><button data-ema="below">▼ Below 200</button></div>
+      <select id="f-ema" hidden aria-hidden="true"><option value="">Above &amp; below 200-EMA</option><option value="above">Above 200-EMA</option><option value="below">Below 200-EMA</option></select>
       <select id="f-inv"><option value="">Any superinvestor</option></select>
       <button id="btn-weights" class="ghost">⚖️ Weights</button>
     </div>
