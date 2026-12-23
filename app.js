@@ -7,11 +7,21 @@ const f=(x,d=2)=>isNum(x)?x.toLocaleString('en-US',{minimumFractionDigits:d,maxi
 const pct=(x,d=1)=>isNum(x)?`<span class="${x>=0?'pos':'neg'}">${x>=0?'+':''}${x.toFixed(d)}%</span>`:'<span class="mut">N/A</span>';
 const money=x=>{if(!isNum(x))return'N/A';const a=Math.abs(x);return a>=1e12?'$'+(x/1e12).toFixed(2)+'T':a>=1e9?'$'+(x/1e9).toFixed(2)+'B':a>=1e6?'$'+(x/1e6).toFixed(1)+'M':a>=1e3?'$'+(x/1e3).toFixed(0)+'K':'$'+x.toFixed(0)};
 const sh=x=>{if(!isNum(x))return'N/A';const a=Math.abs(x);return a>=1e9?(x/1e9).toFixed(2)+'B':a>=1e6?(x/1e6).toFixed(2)+'M':a>=1e3?(x/1e3).toFixed(1)+'K':x.toFixed(0)};
-const PILLARS=[['trend','Trend & EMA'],['momentum','Momentum (RSI/MACD)'],['quad','Next-Quad fit'],['street','Street & target'],['legends','Legend flow']];
+const PILLARS=[['trend','Trend & EMA'],['rs','3M RS vs QQQ'],['quad','Next-Quad fit'],['legends','Legends (13F)'],['momentum','Momentum (RSI/MACD)'],['street','Street percentile']];
+const WKEY='acm-w-v2'; // versioned: old 5-pillar 'acm-w' slider values are ignored
+const CALL_ORDER={Buy:4,Watch:3,Hold:2,Sell:1};
 const RATING={strong_buy:'Strong Buy',buy:'Buy',hold:'Hold',underperform:'Underperform',sell:'Sell',strong_sell:'Strong Sell'};
 const qlabel=p=>{const [y,m]=p.split('-');return 'Q'+Math.ceil(+m/3)+" '"+y.slice(2)};
 let D,W={},DEF={},TH,state={layer:'All',sort:'score',dir:-1,inv:''};
-const callOf=s=>s>=TH.buy?'Buy':s>=TH.hold?'Hold':'Sell';
+const callOf=s=>{s=Math.round(s*10)/10;return s>=TH.buy?'Buy':s>=TH.hold?'Hold':'Sell'};
+const Q4=()=>!!(D.regime&&D.regime.quad4_active);
+// regime gates: Headwind raw Buy -> Hold; Quad 4 overlay raw Buy (non-Headwind) -> Watch
+function gateOf(st,raw){
+  if(raw==='Buy'&&st.quad.fit==='Headwind')return ['Hold','Headwind gate: score clears Buy, but Quad Headwind names are capped at Hold'];
+  if(raw==='Buy'&&Q4())return ['Watch','Quad 4 cap: meets the Buy score bar, held back while the Quad 4 overlay is active'];
+  return [raw,null];
+}
+const gateTag=s=>s._gate?(s._call==='Watch'?'Quad 4 cap':'Headwind gate'):'';
 const scoreOf=st=>{let n=0,d=0;for(const [k] of PILLARS){n+=st.pillars[k]*W[k];d+=W[k]}return d?n/d:0};
 const color=s=>s>=TH.buy?'var(--buy)':s>=TH.hold?'var(--hold)':'var(--sell)';
 const scoreCell=s=>`<span class="score"><span class="bar"><i style="width:${Math.max(2,s)}%;background:${color(s)}"></i></span><b class="num">${s.toFixed(1)}</b></span>`;
@@ -21,10 +31,20 @@ fetch('data/ai-cake-data.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw new E
 
 function init(d){
   D=d;TH=d.methodology.thresholds;DEF={...d.methodology.weights};W={...DEF};
-  try{const sv=JSON.parse(localStorage.getItem('acm-w')||'null');if(sv&&PILLARS.every(([k])=>isNum(sv[k])))W=sv}catch(e){}
+  try{const sv=JSON.parse(localStorage.getItem(WKEY)||'null');if(sv&&PILLARS.every(([k])=>isNum(sv[k])))W=sv}catch(e){}
   $('#asof').textContent=`Market close ${d.market_close_asof} · built ${d.generated_et} · ${d.stocks.length} tickers`;
   $('#disc').innerHTML=esc(d.disclaimer)+` 13F data: ${esc(d.thirteenf.source)}. Prices, technicals and analyst data: Yahoo Finance. Quad: ${esc(d.quad.file)} (JP3 AI Cake workspace).`;
   renderQuad();renderLayers();renderInvSelect();renderWeights();bind();recompute();renderLegends();renderMethod();
+}
+function renderHealth(){
+  const h=D.signal_health,el=$('#health');if(!el)return;
+  if(!h){el.hidden=true;return}
+  const neg=h.status==='negative',rg=D.regime||{};
+  const nw=D.stocks.filter(s=>s._call==='Watch').length,nh=D.stocks.filter(s=>s._gate&&s._call==='Hold').length;
+  el.hidden=false;el.className='health '+(neg?'neg':h.status==='positive'?'pos':'na');
+  el.innerHTML=`<div class="hh"><b>${neg?'⚠ Signal-health flag: NEGATIVE':'Signal health: '+esc(h.status.toUpperCase())}</b>
+    <span>Rolling 1-month rank correlation of Trend + 3M RS vs QQQ vs next-21-session returns: <b class="num">${isNum(h.mean_ic)?(h.mean_ic>=0?'+':'')+h.mean_ic.toFixed(3):'N/A'}</b> over ${h.n_windows} signal dates (${esc(h.first_signal_date)} → ${esc(h.last_signal_date)}; outcomes through ${esc(h.last_outcome_date)}).</span></div>
+   <div class="hn">${neg?"The model's core signal has recently been inversely related to next-month returns. Treat Buy/Watch rankings with extra caution.":'No reversal flag: the core signal has recently been positively related to next-month returns.'} · Regime: ${esc(rg.overlay_label||'n/a')} overlay${rg.quad4_active?' active, so the Quad 4 cap is on: score-bar Buys become <b>Watch</b>':' not active'}${nw?` (${nw} Watch)`:''} · Headwind gate: ${nh} capped at Hold.</div>`;
 }
 function renderQuad(){
   const q=D.quad;
@@ -35,7 +55,7 @@ function renderQuad(){
   <div class="qc"><div class="k">Crypto risk</div><div class="v" style="font-size:14px">${esc(q.crypto||'N/A')}</div></div>`;
 }
 function renderKpis(rows){
-  const all=D.stocks,c={Buy:0,Hold:0,Sell:0},qf={Tailwind:0,Neutral:0,Headwind:0};let ab=0;
+  const all=D.stocks,c={Buy:0,Watch:0,Hold:0,Sell:0},qf={Tailwind:0,Neutral:0,Headwind:0};let ab=0;
   all.forEach(s=>{c[s._call]++;qf[s.quad.fit]++;if(s.price.side200==='above')ab++});
   const avg=all.reduce((a,s)=>a+s._score,0)/all.length;
   const lp=D.integrity.thirteenf_newest_period;
@@ -46,7 +66,7 @@ function renderKpis(rows){
     <button class="ema-pill below ${cur==='below'?'on':''}" data-ema="below" aria-pressed="${cur==='below'}" title="Show tickers below their 200-day EMA (click again to show all)"><b>${all.length-ab}</b><span>▼ Below</span></button>
    </div><div class="n">${cur?`Showing ${cur} only · click again for all`:'tap Above / Below to filter'}</div></div>`;
   $('#kpis').innerHTML=k('Tickers',all.length,'5 AI Cake layers')+emaCard+
-   k('Buy · Hold · Sell',`<span style="color:var(--buy)">${c.Buy}</span> · <span style="color:var(--hold)">${c.Hold}</span> · <span style="color:var(--sell)">${c.Sell}</span>`,'objective score calls')+
+   k('Buy · Watch · Hold · Sell',`<span style="color:var(--buy)">${c.Buy}</span> · <span style="color:var(--watch)">${c.Watch}</span> · <span style="color:var(--hold)">${c.Hold}</span> · <span style="color:var(--sell)">${c.Sell}</span>`,'6-pillar score + regime gates')+
    k('Next-quad fit',`<span style="color:var(--tail)">${qf.Tailwind}</span> · ${qf.Neutral} · <span style="color:var(--head)">${qf.Headwind}</span>`,'tailwind · neutral · headwind')+
    k('Avg score',avg.toFixed(1),'0–100 composite')+k('Latest 13F',qlabel(lp),'period '+lp)+k('Legends tracked',D.legends.length,'SEC 13F-HR filers');
 }
@@ -58,7 +78,7 @@ function renderInvSelect(){$('#f-inv').innerHTML='<option value="">Any superinve
 function renderWeights(){
   const total=PILLARS.reduce((a,[k])=>a+W[k],0);
   $('#weights').innerHTML=PILLARS.map(([k,n])=>`<label>${n}: <b id="wv-${k}">${W[k]}</b> <span class="mut">(${total?(W[k]/total*100).toFixed(0):0}%)</span><input type="range" min="0" max="50" step="1" value="${W[k]}" data-w="${k}"></label>`).join('')+
-   `<div><button class="ghost" id="w-reset">↺ Reset to objective default (equal 20s)</button><div class="mut" style="font-size:11.5px;margin-top:6px">Sensitivity test only. Calls: Buy ≥${TH.buy}, Hold ${TH.hold}–${TH.buy-0.1}, Sell &lt;${TH.hold}.</div></div>`;
+   `<div><button class="ghost" id="w-reset">↺ Reset to model default (Trend 30 · RS 20 · Quad 15 · Legends 15 · Momentum 10 · Street 10)</button><div class="mut" style="font-size:11.5px;margin-top:6px">Sensitivity test only (gates still apply). Score: Buy ≥${TH.buy}, Hold ${TH.hold}–${TH.buy-0.1}, Sell &lt;${TH.hold}. Headwind gate caps Buy at Hold; ${Q4()?'Quad 4 overlay active: other score-bar Buys become Watch.':'Quad 4 cap applies only while the Quad 4 overlay is active.'}</div></div>`;
 }
 function bind(){
   $$('.view').forEach(b=>b.onclick=()=>{$$('.view').forEach(x=>x.classList.toggle('on',x===b));['stocks','legends','method'].forEach(v=>$('#v-'+v).hidden=v!==b.dataset.view)});
@@ -67,8 +87,8 @@ function bind(){
   $('#f-ema-seg').addEventListener('click',e=>{const b=e.target.closest('button[data-ema]');if(!b)return;setEma(b.dataset.ema,false)});
   $('#kpis').addEventListener('click',e=>{const b=e.target.closest('.ema-pill');if(!b)return;const v=b.dataset.ema;setEma($('#f-ema').value===v?'':v,true)});
   $('#btn-weights').onclick=()=>{$('#weights').hidden=!$('#weights').hidden};
-  $('#weights').addEventListener('input',e=>{const k=e.target.dataset.w;if(!k)return;W[k]=+e.target.value;localStorage.setItem('acm-w',JSON.stringify(W));renderWeights();recompute()});
-  $('#weights').addEventListener('click',e=>{if(e.target.id==='w-reset'){W={...DEF};localStorage.removeItem('acm-w');renderWeights();recompute()}});
+  $('#weights').addEventListener('input',e=>{const k=e.target.dataset.w;if(!k)return;W[k]=+e.target.value;localStorage.setItem(WKEY,JSON.stringify(W));renderWeights();recompute()});
+  $('#weights').addEventListener('click',e=>{if(e.target.id==='w-reset'){W={...DEF};localStorage.removeItem(WKEY);renderWeights();recompute()}});
   $('#dr-close').onclick=closeDrawer;$('#scrim').onclick=closeDrawer;document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawer()});
 }
 // Single source of truth for the 200-EMA filter: #f-ema select; the KPI pills and the filter-bar segments mirror it.
@@ -83,13 +103,13 @@ function syncEmaControls(){
   $$('#f-ema-seg button').forEach(b=>b.classList.toggle('on',b.dataset.ema===v));
   const n=$('#kpi-ema .n');if(n)n.textContent=v?`Showing ${v} only · click again for all`:'tap Above / Below to filter';
 }
-function recompute(){D.stocks.forEach(s=>{s._score=scoreOf(s);s._call=callOf(s._score)});renderKpis();renderTable()}
+function recompute(){D.stocks.forEach(s=>{s._score=Math.round(scoreOf(s)*10)/10;s._raw=callOf(s._score);[s._call,s._gate]=gateOf(s,s._raw)});renderHealth();renderKpis();renderTable()}
 const COLS=[
  ['ticker','Ticker','l',s=>s.ticker],['layer','Layer','l',s=>s.layer],['close','Close','',s=>s.price.close],['chg','1D','',s=>s.price.chg_1d_pct],
  ['d200','vs 200-EMA','',s=>s.price.dist200_pct],['ema200','200-EMA','',s=>s.price.ema200],['ema50','50-EMA','',s=>s.price.ema50],['ema20','20-EMA','',s=>s.price.ema20],
  ['trend','50/200','l',s=>s.price.trend50_200],['rsi','RSI 14','',s=>s.price.rsi14],['macd','MACD hist','',s=>s.price.macd_hist],['hi52','From 52W hi','',s=>s.price.from_hi52_pct],
  ['beta','Beta','',s=>s.street.beta_yahoo??s.price.beta_1y_calc],['rating','Street','l',s=>s.street.rating_mean==null?99:s.street.rating_mean],['tgt','Avg target','',s=>s.street.target_mean],['up','Upside','',s=>s.street.upside_pct],
- ['quad','Next-quad','l',s=>s.quad.score],['leg','Legends','',s=>s.legend_summary.holders*100+s.legend_summary.net],['score','Score','',s=>s._score],['call','Call','l',s=>s._score]];
+ ['quad','Next-quad','l',s=>s.quad.score],['leg','Legends','',s=>s.legend_summary.holders*100+s.legend_summary.net],['rs3','3M RS vs QQQ','',s=>s.rs?s.rs.rs_3m_pct:null],['stp','Street pct','',s=>s.pillars.street],['score','Score','',s=>s._score],['call','Call','l',s=>CALL_ORDER[s._call]*1000+s._score]];
 function rows(){
   const q=$('#q').value.trim().toLowerCase(),fc=$('#f-call').value,fq=$('#f-quad').value,fe=$('#f-ema').value,fi=$('#f-inv').value;
   let r=D.stocks.filter(s=>(state.layer==='All'||s.layer===state.layer)&&(!q||s.ticker.toLowerCase().includes(q)||s.name.toLowerCase().includes(q))&&(!fc||s._call===fc)&&(!fq||s.quad.fit===fq)&&(!fe||s.price.side200===fe)&&(!fi||s.legends.some(l=>l.code===fi&&l.shares>0)));
@@ -115,9 +135,11 @@ function renderTable(){
     <td class="num">${isNum(st.target_mean)?f(st.target_mean):'N/A'}</td><td class="num">${pct(st.upside_pct)}</td>
     <td class="l"><span class="b ${s.quad.fit}">${s.quad.fit}</span></td>
     <td class="num">${ls.holders} <span class="${ls.net>0?'pos':ls.net<0?'neg':'mut'}">${ls.net>0?'+':''}${ls.net}</span></td>
-    <td>${scoreCell(s._score)}</td><td class="l"><span class="b ${s._call}">${s._call}</span></td></tr>`}).join('')||`<tr><td class="l" colspan="${COLS.length}">No tickers match.</td></tr>`;
+    <td class="num" title="3M return ${s.rs&&isNum(s.rs.ret_3m_pct)?s.rs.ret_3m_pct.toFixed(1)+'%':'N/A'} vs QQQ ${s.rs&&isNum(s.rs.qqq_ret_3m_pct)?s.rs.qqq_ret_3m_pct.toFixed(1)+'%':'N/A'} · pillar ${s.pillars.rs}">${s.rs?pct(s.rs.rs_3m_pct):'N/A'}</td>
+    <td class="num" title="Raw Street score ${s.pillars.street_raw}">${f(s.pillars.street,0)}</td>
+    <td>${scoreCell(s._score)}</td><td class="l"><span class="b ${s._call}" title="${esc(s._gate||'')}">${s._call}</span>${s._gate?`<div class="gate">${gateTag(s)}</div>`:''}</td></tr>`}).join('')||`<tr><td class="l" colspan="${COLS.length}">No tickers match.</td></tr>`;
   $$('#tbl tbody tr[data-t]').forEach(tr=>tr.onclick=()=>openDrawer(tr.dataset.t));
-  $('#count').textContent=`${r.length} of ${D.stocks.length} tickers · Legends column = holders in latest 13F (non-stale filers) and net adds minus trims/exits · ★ consensus-8 priority · * 200-EMA immature (<200 sessions).`;
+  $('#count').textContent=`${r.length} of ${D.stocks.length} tickers · 3M RS vs QQQ = stock 3-month return minus QQQ (pillar = percentile) · Street pct = raw Street score percentile · Legends column = holders in latest 13F (non-stale filers) and net adds minus trims/exits · ★ consensus-8 priority · * 200-EMA immature (<200 sessions).`;
 }
 function spark(p){
   const c=p.spark||[],e=p.spark_ema200||[];if(c.length<2)return'';
@@ -138,9 +160,11 @@ function openDrawer(t){
   const rc=st.rec_counts;
   const leg=[...s.legends].sort((a,b)=>(b.value||0)-(a.value||0));
   $('#dr-body').innerHTML=`<div class="dh"><h2>${s.ticker}</h2><span class="mut">${esc(s.name)}</span><span class="px">${f(p.close)}</span>${pct(p.chg_1d_pct,2)}<span class="b ${s._call}" style="font-size:13px">${s._call} · ${s._score.toFixed(1)}</span></div>
+  ${s._gate?`<div class="gatebox"><b>${esc(gateTag(s))}</b>: score-only call <span class="b ${s._raw}">${s._raw}</span> → final <span class="b ${s._call}">${s._call}</span>. ${esc(s._gate)}</div>`:`<div class="mut" style="font-size:12px">Score-only call: <span class="b ${s._raw}">${s._raw}</span> · no regime gate applied.</div>`}
   <div class="mut" style="margin:4px 0 6px">${esc(s.layer)}${s.secondary_layers.length?' (also '+s.secondary_layers.map(esc).join(', ')+')':''} · ${esc(st.sector||'N/A')} / ${esc(st.industry||'N/A')} · ${esc(s.notes||'')}</div>
   <div class="card"><h3>Score breakdown (your weights)</h3>${PILLARS.map(([k,n])=>{const v=s.pillars[k];return `<div class="pil"><span>${n}</span><span class="bar"><i style="width:${Math.max(2,v)}%;background:${color(v)}"></i></span><b class="num">${v.toFixed(0)}</b><span class="mut">w ${W[k]}</span></div>`}).join('')}
-   <div class="mut" style="font-size:12px">Composite ${s._score.toFixed(1)} (default-weight score ${s.score.toFixed(1)} → ${s.call}). Buy ≥${TH.buy}, Hold ${TH.hold}–${TH.buy-0.1}, Sell &lt;${TH.hold}.</div></div>
+   <div class="mut" style="font-size:12px">Composite ${s._score.toFixed(1)} (default-weight score ${s.score.toFixed(1)} → ${s.call}). Buy ≥${TH.buy}, Hold ${TH.hold}–${TH.buy-0.1}, Sell &lt;${TH.hold}, then regime gates.</div>
+   <div class="kv" style="margin-top:6px"><span>3M return vs QQQ</span><span>${s.rs?`${f(s.rs.ret_3m_pct,1)}% vs ${f(s.rs.qqq_ret_3m_pct,1)}% = ${f(s.rs.rs_3m_pct,1)} pts · percentile ${f(s.pillars.rs,0)}`:'N/A'}</span><span>Street raw → percentile</span><span>${f(s.pillars.street_raw,1)} → ${f(s.pillars.street,0)}</span></div></div>
   <div class="card" style="margin-top:10px"><h3>Price vs 200-day EMA</h3>${spark(p)}</div>
   <div class="grid2">
    <div class="card"><h3>EMAs (as of ${p.asof})</h3><div class="kv"><span>200-day EMA</span><span>${f(p.ema200)} (${p.dist200_pct>=0?'+':''}${f(p.dist200_pct,2)}%)</span><span>50-day EMA</span><span>${f(p.ema50)} (${p.dist50_pct>=0?'+':''}${f(p.dist50_pct,2)}%)</span><span>20-day EMA</span><span>${f(p.ema20)} (${p.dist20_pct>=0?'+':''}${f(p.dist20_pct,2)}%)</span>
@@ -181,11 +205,21 @@ function renderLegends(){
   $$('#v-legends tr[data-t]').forEach(tr=>tr.onclick=()=>openDrawer(tr.dataset.t));
 }
 function renderMethod(){
-  const m=D.methodology,i=D.integrity;
-  $('#v-method').innerHTML=`<div class="method"><h2>Methodology</h2><p><b>Research only — not financial advice.</b> The score is a transparent, deterministic 0–100 blend of five pillars, each 0–100, equal-weighted by default (20 each). The Weights panel lets you test sensitivity; Reset restores the objective default.</p>
-  <h3>1. Trend &amp; EMA positioning</h3><p>${esc(m.trend)}</p><h3>2. Technical momentum</h3><p>${esc(m.momentum)}</p><h3>3. Next-Quad alignment</h3><p>${esc(m.quad)}</p><p class="mut">Next quad: Quad ${D.quad.next.quad} (${esc(D.quad.next.label)}) for ${esc(D.quad.next.period)}, ${esc(D.quad.next.timing)}. Source file: ${esc(D.quad.file)} (dated ${esc(D.quad.file_date)}).</p>
-  <h3>4. Street consensus &amp; target upside</h3><p>${esc(m.street)}</p><h3>5. Legendary investor sponsorship &amp; flow</h3><p>${esc(m.legends)}</p><h3>Composite &amp; call</h3><p>${esc(m.composite)}</p>
-  <h3>Data &amp; as-of</h3><ul><li>Prices/EMAs/RSI/MACD/52W: Yahoo Finance daily closes (unadjusted, 2y history, EMA seeded with first close — same method as the AI Cake watch). Last completed session: ${esc(D.market_close_asof)}.</li>
+  const m=D.methodology,i=D.integrity,h=D.signal_health||{},rg=D.regime||{},W0=m.weights;
+  const cnt=c=>D.stocks.filter(s=>s.call===c).length;
+  $('#v-method').innerHTML=`<div class="method"><h2>Methodology</h2><p><b>Research only — not financial advice.</b> Model ${esc((D.model||{}).version||'v2')}: the score is a transparent, deterministic 0–100 blend of six pillars, each 0–100: Trend ${W0.trend}%, 3M RS vs QQQ ${W0.rs}%, Next-Quad fit ${W0.quad}%, Legends (13F) ${W0.legends}%, Momentum ${W0.momentum}%, Street percentile ${W0.street}%. The Weights panel lets you test sensitivity; Reset restores the model default.</p>
+  <h3>1. Trend &amp; EMA positioning (${W0.trend}%)</h3><p>${esc(m.trend)}</p>
+  <h3>2. 3-month relative strength vs QQQ (${W0.rs}%)</h3><p>${esc(m.rs)}</p>
+  <h3>3. Next-Quad alignment (${W0.quad}%)</h3><p>${esc(m.quad)}</p><p class="mut">Next quad: Quad ${D.quad.next.quad} (${esc(D.quad.next.label)}) for ${esc(D.quad.next.period)}, ${esc(D.quad.next.timing)}. Source file: ${esc(D.quad.file)} (dated ${esc(D.quad.file_date)}). Quad stays a regime label and gate rather than carrying a larger weight.</p>
+  <h3>4. Legendary investor sponsorship &amp; flow (${W0.legends}%)</h3><p>${esc(m.legends)}</p>
+  <h3>5. Technical momentum (${W0.momentum}%)</h3><p>${esc(m.momentum)}</p>
+  <h3>6. Street consensus &amp; target upside, as a percentile (${W0.street}%)</h3><p>Raw Street score: ${esc(m.street_raw||'')}</p><p>${esc(m.street)}</p>
+  <h3>Composite &amp; call</h3><p>${esc(m.composite)}</p>
+  <h3>Regime gates: Headwind gate and Quad 4 cap</h3><p>${esc(m.gates)}</p><p class="mut">Active overlay: ${esc(rg.overlay_label||'n/a')} (since ${esc(rg.overlay_from||'n/a')}); Quad 4 cap ${rg.quad4_active?'ON':'off'}. Official quarterly read: Quad ${esc(rg.official_quad)} (${esc(rg.official_period)}, last explicit ${esc(rg.official_as_of)}). Current board: ${cnt('Buy')} Buy · ${cnt('Watch')} Watch · ${cnt('Hold')} Hold · ${cnt('Sell')} Sell. <b>Watch</b> = meets the Buy score bar but held back by the Quad 4 overlay. Each stock keeps its score-only <code>raw_call</code>, its final <code>call</code>, and a <code>gate_reason</code> when gated.</p>
+  <h3>Signal health (rolling reversal check)</h3><p>${esc(m.signal_health)}</p><p>Current reading: <b>${esc((h.status||'').toUpperCase())}</b>, mean rank correlation ${isNum(h.mean_ic)?(h.mean_ic>=0?'+':'')+h.mean_ic.toFixed(3):'N/A'} across ${h.n_windows} signal dates (${esc(h.first_signal_date)} to ${esc(h.last_signal_date)}, outcomes through ${esc(h.last_outcome_date)}); ${isNum(h.negative_share)?Math.round(h.negative_share*100)+'%':'N/A'} of those dates were negative. ${esc(h.reading||'')}</p>
+  ${h.series?`<div class="shbars" title="Daily rank correlation">${h.series.map(x=>`<span class="${x.ic<0?'n':'p'}" style="height:${Math.max(3,Math.abs(x.ic)*40).toFixed(0)}px" title="${esc(x.signal_date)}: ${x.ic>=0?'+':''}${x.ic.toFixed(3)}"></span>`).join('')}</div><p class="mut" style="font-size:11.5px">Each bar: rank correlation for one signal date (green positive, red negative).</p>`:''}
+  <h3>Data &amp; as-of</h3><ul><li>Prices/EMAs/RSI/MACD/52W/3M RS: Yahoo Finance daily closes (unadjusted, 2y history, EMA seeded with first close — same method as the AI Cake watch), plus QQQ for relative strength. Last completed session: ${esc(D.market_close_asof)}.</li>
+  ${(i.gap_filled_sessions||[]).length?`<li>Sessions missing from Yahoo daily history and rebuilt: ${esc(i.gap_filled_sessions.join(', '))} (stock closes from the previously published build for that date; QQQ/SPY and intraday highs/lows from Yahoo 5-minute bars).</li>`:''}
   <li>EMA-200 cross-check vs AI Cake state.json (${esc(D.state.data_as_of)}): max abs difference ${i.ema200_vs_state_max_abs_diff_pct}% across ${i.ema200_vs_state_n} tickers.</li>
   <li>Analyst consensus, targets, beta, margins: Yahoo Finance quote summary, fetched ${esc(D.generated_et)}. Missing values show N/A and are never filled in.</li>
   <li>13F: ${esc(D.thirteenf.source)}. CUSIPs are mapped from a verified ticker→CUSIP list and every matched row's issuer name is checked (${i.thirteenf_audit.name_mismatch.length} mismatches). Look-alike issuers excluded: ${esc([...new Set(i.thirteenf_audit.unmapped_cake_like.map(x=>x.issuer+' ('+x.cusip+')'))].join('; ')||'none')}.</li>
