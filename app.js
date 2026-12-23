@@ -34,7 +34,7 @@ function init(d){
   try{const sv=JSON.parse(localStorage.getItem(WKEY)||'null');if(sv&&PILLARS.every(([k])=>isNum(sv[k])))W=sv}catch(e){}
   $('#asof').textContent=`Market close ${d.market_close_asof} · built ${d.generated_et} · ${d.stocks.length} tickers`;
   $('#disc').innerHTML=esc(d.disclaimer)+` 13F data: ${esc(d.thirteenf.source)}. Prices, technicals and analyst data: Yahoo Finance. Quad: ${esc(d.quad.file)} (JP3 AI Cake workspace).`;
-  renderQuad();renderLayers();renderInvSelect();renderWeights();bind();recompute();renderLegends();renderMethod();
+  renderQuad();renderLayers();renderInvSelect();renderWeights();bind();recompute();renderCatalyst();renderLegends();renderMethod();
 }
 function renderHealth(){
   const h=D.signal_health,el=$('#health');if(!el)return;
@@ -83,7 +83,8 @@ function renderWeights(){
 function bind(){
   $$('.view').forEach(b=>b.onclick=()=>{$$('.view').forEach(x=>x.classList.toggle('on',x===b));['stocks','legends','method'].forEach(v=>$('#v-'+v).hidden=v!==b.dataset.view)});
   $('#layers').onclick=e=>{const b=e.target.closest('.layer');if(!b)return;state.layer=b.dataset.l;renderLayers();renderTable()};
-  ['#q','#f-call','#f-quad','#f-ema','#f-inv'].forEach(s=>$(s).addEventListener('input',renderTable));
+  ['#q','#f-call','#f-quad','#f-ema','#f-inv','#f-cat'].forEach(s=>$(s).addEventListener('input',renderTable));
+  const catEl=$('#catalyst');if(catEl)catEl.addEventListener('click',e=>{const b=e.target.closest('[data-ct]');if(!b)return;openDrawer(b.dataset.ct)});
   $('#f-ema-seg').addEventListener('click',e=>{const b=e.target.closest('button[data-ema]');if(!b)return;setEma(b.dataset.ema,false)});
   $('#kpis').addEventListener('click',e=>{const b=e.target.closest('.ema-pill');if(!b)return;const v=b.dataset.ema;setEma($('#f-ema').value===v?'':v,true)});
   $('#btn-weights').onclick=()=>{$('#weights').hidden=!$('#weights').hidden};
@@ -109,10 +110,11 @@ const COLS=[
  ['d200','vs 200-EMA','',s=>s.price.dist200_pct],['ema200','200-EMA','',s=>s.price.ema200],['ema50','50-EMA','',s=>s.price.ema50],['ema20','20-EMA','',s=>s.price.ema20],
  ['trend','50/200','l',s=>s.price.trend50_200],['rsi','RSI 14','',s=>s.price.rsi14],['macd','MACD hist','',s=>s.price.macd_hist],['hi52','From 52W hi','',s=>s.price.from_hi52_pct],
  ['beta','Beta','',s=>s.street.beta_yahoo??s.price.beta_1y_calc],['rating','Street','l',s=>s.street.rating_mean==null?99:s.street.rating_mean],['tgt','Avg target','',s=>s.street.target_mean],['up','Upside','',s=>s.street.upside_pct],
- ['quad','Next-quad','l',s=>s.quad.score],['leg','Legends','',s=>s.legend_summary.holders*100+s.legend_summary.net],['rs3','3M RS vs QQQ','',s=>s.rs?s.rs.rs_3m_pct:null],['stp','Street pct','',s=>s.pillars.street],['score','Score','',s=>s._score],['call','Call','l',s=>CALL_ORDER[s._call]*1000+s._score]];
+ ['cat','Catalyst','',s=>s.catalyst?s.catalyst.sentiment_score*10-(s.catalyst.red_flag?5:0):null],['quad','Next-quad','l',s=>s.quad.score],['leg','Legends','',s=>s.legend_summary.holders*100+s.legend_summary.net],['rs3','3M RS vs QQQ','',s=>s.rs?s.rs.rs_3m_pct:null],['stp','Street pct','',s=>s.pillars.street],['score','Score','',s=>s._score],['call','Call','l',s=>CALL_ORDER[s._call]*1000+s._score]];
 function rows(){
-  const q=$('#q').value.trim().toLowerCase(),fc=$('#f-call').value,fq=$('#f-quad').value,fe=$('#f-ema').value,fi=$('#f-inv').value;
-  let r=D.stocks.filter(s=>(state.layer==='All'||s.layer===state.layer)&&(!q||s.ticker.toLowerCase().includes(q)||s.name.toLowerCase().includes(q))&&(!fc||s._call===fc)&&(!fq||s.quad.fit===fq)&&(!fe||s.price.side200===fe)&&(!fi||s.legends.some(l=>l.code===fi&&l.shares>0)));
+  const q=$('#q').value.trim().toLowerCase(),fc=$('#f-call').value,fq=$('#f-quad').value,fe=$('#f-ema').value,fi=$('#f-inv').value,fx=$('#f-cat')?$('#f-cat').value:'';
+  const catOk=s=>!fx||(s.catalyst&&(fx==='red'?s.catalyst.red_flag:fx==='bull2'?s.catalyst.sentiment_score===2:fx==='bear'?s.catalyst.sentiment_score<0:true));
+  let r=D.stocks.filter(s=>(state.layer==='All'||s.layer===state.layer)&&(!q||s.ticker.toLowerCase().includes(q)||s.name.toLowerCase().includes(q))&&(!fc||s._call===fc)&&(!fq||s.quad.fit===fq)&&(!fe||s.price.side200===fe)&&(!fi||s.legends.some(l=>l.code===fi&&l.shares>0))&&catOk(s));
   const col=COLS.find(c=>c[0]===state.sort);
   r.sort((a,b)=>{let x=col[3](a),y=col[3](b);if(x==null)return 1;if(y==null)return -1;return (typeof x==='string'?x.localeCompare(y):x-y)*state.dir});
   return r;
@@ -133,13 +135,14 @@ function renderTable(){
     <td class="num">${f(st.beta_yahoo??p.beta_1y_calc,2)}</td>
     <td class="l">${st.rating_key?esc(RATING[st.rating_key]||st.rating_key):'N/A'} <span class="mut">${isNum(st.analysts)?'('+st.analysts+')':''}</span></td>
     <td class="num">${isNum(st.target_mean)?f(st.target_mean):'N/A'}</td><td class="num">${pct(st.upside_pct)}</td>
+    <td>${catBadge(s)}</td>
     <td class="l"><span class="b ${s.quad.fit}">${s.quad.fit}</span></td>
     <td class="num">${ls.holders} <span class="${ls.net>0?'pos':ls.net<0?'neg':'mut'}">${ls.net>0?'+':''}${ls.net}</span></td>
     <td class="num" title="3M return ${s.rs&&isNum(s.rs.ret_3m_pct)?s.rs.ret_3m_pct.toFixed(1)+'%':'N/A'} vs QQQ ${s.rs&&isNum(s.rs.qqq_ret_3m_pct)?s.rs.qqq_ret_3m_pct.toFixed(1)+'%':'N/A'} · pillar ${s.pillars.rs}">${s.rs?pct(s.rs.rs_3m_pct):'N/A'}</td>
     <td class="num" title="Raw Street score ${s.pillars.street_raw}">${f(s.pillars.street,0)}</td>
     <td>${scoreCell(s._score)}</td><td class="l"><span class="b ${s._call}" title="${esc(s._gate||'')}">${s._call}</span>${s._gate?`<div class="gate">${gateTag(s)}</div>`:''}</td></tr>`}).join('')||`<tr><td class="l" colspan="${COLS.length}">No tickers match.</td></tr>`;
   $$('#tbl tbody tr[data-t]').forEach(tr=>tr.onclick=()=>openDrawer(tr.dataset.t));
-  $('#count').textContent=`${r.length} of ${D.stocks.length} tickers · 3M RS vs QQQ = stock 3-month return minus QQQ (pillar = percentile) · Street pct = raw Street score percentile · Legends column = holders in latest 13F (non-stale filers) and net adds minus trims/exits · ★ consensus-8 priority · * 200-EMA immature (<200 sessions).`;
+  $('#count').textContent=`${r.length} of ${D.stocks.length} tickers · 3M RS vs QQQ = stock 3-month return minus QQQ (pillar = percentile) · Street pct = raw Street score percentile · Legends column = holders in latest 13F (non-stale filers) and net adds minus trims/exits · Catalyst = swarm sentiment −2 to +2 (⚑ red flag)· ★ consensus-8 priority · * 200-EMA immature (<200 sessions).`;
 }
 function spark(p){
   const c=p.spark||[],e=p.spark_ema200||[];if(c.length<2)return'';
@@ -147,6 +150,54 @@ function spark(p){
   const pt=(a)=>a.map((v,i)=>isNum(v)?`${(i/(a.length-1)*w).toFixed(1)},${(h-6-(v-mn)/(mx-mn||1)*(h-12)).toFixed(1)}`:null).filter(Boolean).join(' ');
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline fill="none" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="4 3" points="${pt(e)}"/><polyline fill="none" stroke="${c[c.length-1]>=e[e.length-1]?'#4ade80':'#f87171'}" stroke-width="2" points="${pt(c)}"/></svg>
   <div class="mut" style="font-size:11.5px">Last ${c.length} sessions: close (solid) vs 200-day EMA (dashed purple). Range ${f(mn)}–${f(mx)}.</div>`;
+}
+// ---------------- Catalyst swarm overlay (display only; never feeds the v2 score/calls) ----------------
+const hasCat=()=>!!(D.catalyst_swarm&&D.stocks.some(s=>s.catalyst));
+const sgn=n=>!isNum(n)?'N/A':(n>0?'+':'')+(Number.isInteger(n)?n:n.toFixed(2));
+const conf=c=>isNum(c)?c.toFixed(2):'N/A';
+const scls=n=>!isNum(n)?'s0':n>0?'sp':n<0?'sn':'s0';
+function srcLinks(urls){
+  const u=(urls||[]).filter(x=>/^https?:\/\//i.test(x));
+  if(!u.length)return '<span class="mut">no source link</span>';
+  return u.map((x,i)=>{let h='';try{h=new URL(x).hostname.replace(/^www\./,'')}catch(e){}
+    const lab=h==='sec.gov'?'SEC filing':h==='news.google.com'?'News':h||'Source';
+    return '<a class="csrc" href="'+esc(x)+'" target="_blank" rel="noopener noreferrer" title="'+esc(x)+'">'+lab+(u.length>1?' '+(i+1):'')+' ↗</a>'}).join('');
+}
+function catBadge(s){
+  const c=s.catalyst;if(!c)return '<span class="mut">N/A</span>';
+  return '<span class="cb '+scls(c.sentiment_score)+'" title="Catalyst sentiment '+sgn(c.sentiment_score)+' (−2 to +2) · confidence '+conf(c.confidence)+(c.red_flag?' · RED FLAG':'')+': '+esc(c.catalyst_summary)+'">'+sgn(c.sentiment_score)+'</span>'+(c.red_flag?'<span class="rf" title="Catalyst red flag">⚑</span>':'');
+}
+function catListItem(x){
+  return '<li class="ci"><button class="ctk" data-ct="'+esc(x.ticker)+'" title="Open '+esc(x.ticker)+' detail"><span class="rk">'+x.rank+'</span><span class="tk">'+esc(x.ticker)+'</span></button>'
+   +'<div class="cib"><div class="cim"><span class="mut">'+esc(x.layer)+'</span><span class="cb '+scls(x.sentiment_score)+'">'+sgn(x.sentiment_score)+'</span>'+(x.red_flag?'<span class="rf" title="Red flag">⚑</span>':'')+'<span class="mut ccf">conf '+conf(x.confidence)+'</span></div>'
+   +'<div class="cis">'+esc(x.catalyst_summary)+'</div><div class="csr">'+srcLinks(x.source_urls)+'</div></div></li>';
+}
+function renderCatalyst(){
+  const el=$('#catalyst'),fc=$('#f-cat');if(!el)return;
+  if(!hasCat()){el.hidden=true;if(fc)fc.hidden=true;return}
+  const C=D.catalyst_swarm,n=D.stocks.filter(s=>s.catalyst).length;
+  if(fc)fc.hidden=false;
+  const chips=(C.layer_order||Object.keys(C.by_layer||{})).map(l=>{const v=C.by_layer[l]||{};
+    return '<div class="lpc"><div class="lpn">'+esc(l)+' <span class="mut">'+(v.n??'')+'</span></div><div class="lpv"><span class="'+(isNum(v.avg_sentiment)?(v.avg_sentiment>0?'pos':v.avg_sentiment<0?'neg':''):'mut')+'">'+(isNum(v.avg_sentiment)?(v.avg_sentiment>0?'+':'')+v.avg_sentiment.toFixed(2):'N/A')+'</span><span class="lpr '+(v.red_flag_count?'hot':'')+'" title="Red flags">⚑ '+(v.red_flag_count??0)+'</span></div></div>'}).join('');
+  el.hidden=false;
+  el.innerHTML='<div class="cat-in">'
+   +'<div class="cat-head"><h2>🛰️ Catalyst Swarm <span class="b pd-noscore" title="LLM news &amp; filings overlay; not part of the six-pillar score">Overlay · not scored</span></h2>'
+   +'<div class="cat-meta"><span>Run <b>'+esc(C.run_started_et||'N/A')+'</b></span><span>Coverage <b>'+n+'/'+D.stocks.length+'</b></span>'+(C.model?'<span class="mut">'+esc(C.model)+'</span>':'')+'<span class="mut">⚑ '+(C.red_flag_total??D.stocks.filter(s=>s.catalyst&&s.catalyst.red_flag).length)+' red flags</span></div></div>'
+   +(C.synthesis_summary?'<p class="cat-syn">'+esc(C.synthesis_summary)+'</p>':'')
+   +'<div class="lpulse" aria-label="Layer pulse">'+chips+'</div>'
+   +'<div class="cat-cols">'
+   +'<div class="cat-col bull"><h3>▲ Top 5 bullish catalysts</h3><ol class="clist">'+(C.top5_bullish_catalysts||[]).map(catListItem).join('')+'</ol></div>'
+   +'<div class="cat-col bear"><h3>⚑ Top 5 red flags</h3><ol class="clist">'+(C.top5_red_flags||[]).map(catListItem).join('')+'</ol></div>'
+   +'</div>'
+   +'<p class="foot cat-foot">Sentiment −2 to +2 from public headlines and SEC filings, summarized by an LLM. Click a ticker to open its detail; source links open in a new tab. Overlay only: it does not change scores, calls or regime gates. Research only.</p></div>';
+}
+function catalystCard(s){
+  const c=s.catalyst;if(!c||!D.catalyst_swarm)return'';
+  const C=D.catalyst_swarm;
+  return '<div class="card catcard '+(c.red_flag?'flag':'')+'" style="margin-top:10px"><h3>Catalyst swarm <span class="mut" style="text-transform:none;letter-spacing:0">· run '+esc(C.run_started_et||'')+'</span></h3>'
+   +'<div class="catb"><span class="cb '+scls(c.sentiment_score)+'">sentiment '+sgn(c.sentiment_score)+'</span>'+(c.red_flag?'<span class="b rf-b">⚑ Red flag</span>':'<span class="mut" style="font-size:12px">no red flag</span>')+'<span class="mut" style="font-size:12px">confidence '+conf(c.confidence)+'</span></div>'
+   +'<p class="cats">'+esc(c.catalyst_summary||'N/A')+'</p><div class="csr">'+srcLinks(c.source_urls)+'</div>'
+   +'<div class="mut" style="font-size:11.5px;margin-top:6px">Overlay only; not part of the six-pillar score or call.</div></div>';
 }
 function legendTable(list,periods){
   if(!list.length)return'<p class="mut">None of the tracked legendary investors held this stock in their last 4 13F-HR filings.</p>';
@@ -165,6 +216,7 @@ function openDrawer(t){
   <div class="card"><h3>Score breakdown (your weights)</h3>${PILLARS.map(([k,n])=>{const v=s.pillars[k];return `<div class="pil"><span>${n}</span><span class="bar"><i style="width:${Math.max(2,v)}%;background:${color(v)}"></i></span><b class="num">${v.toFixed(0)}</b><span class="mut">w ${W[k]}</span></div>`}).join('')}
    <div class="mut" style="font-size:12px">Composite ${s._score.toFixed(1)} (default-weight score ${s.score.toFixed(1)} → ${s.call}). Buy ≥${TH.buy}, Hold ${TH.hold}–${TH.buy-0.1}, Sell &lt;${TH.hold}, then regime gates.</div>
    <div class="kv" style="margin-top:6px"><span>3M return vs QQQ</span><span>${s.rs?`${f(s.rs.ret_3m_pct,1)}% vs ${f(s.rs.qqq_ret_3m_pct,1)}% = ${f(s.rs.rs_3m_pct,1)} pts · percentile ${f(s.pillars.rs,0)}`:'N/A'}</span><span>Street raw → percentile</span><span>${f(s.pillars.street_raw,1)} → ${f(s.pillars.street,0)}</span></div></div>
+  ${catalystCard(s)}
   <div class="card" style="margin-top:10px"><h3>Price vs 200-day EMA</h3>${spark(p)}</div>
   <div class="grid2">
    <div class="card"><h3>EMAs (as of ${p.asof})</h3><div class="kv"><span>200-day EMA</span><span>${f(p.ema200)} (${p.dist200_pct>=0?'+':''}${f(p.dist200_pct,2)}%)</span><span>50-day EMA</span><span>${f(p.ema50)} (${p.dist50_pct>=0?'+':''}${f(p.dist50_pct,2)}%)</span><span>20-day EMA</span><span>${f(p.ema20)} (${p.dist20_pct>=0?'+':''}${f(p.dist20_pct,2)}%)</span>

@@ -15,6 +15,7 @@
 <section id="quad" class="quad"></section>
 <div id="health" class="health" hidden role="status"></div>
 <section id="kpis" class="kpis"></section>
+<section id="catalyst" class="cat" hidden aria-label="Catalyst Swarm"></section>
 <main>
   <section id="v-stocks" class="pane">
     <div class="layers" id="layers"></div>
@@ -25,6 +26,7 @@
       <div class="seg" id="f-ema-seg" role="group" aria-label="200-day EMA filter"><button data-ema="" class="on">All</button><button data-ema="above">▲ Above 200</button><button data-ema="below">▼ Below 200</button></div>
       <select id="f-ema" hidden aria-hidden="true"><option value="">Above &amp; below 200-EMA</option><option value="above">Above 200-EMA</option><option value="below">Below 200-EMA</option></select>
       <select id="f-inv"><option value="">Any superinvestor</option></select>
+      <select id="f-cat" aria-label="Catalyst filter" hidden><option value="">All catalysts</option><option value="red">⚑ Red flags</option><option value="bull2">▲ Bullish (+2)</option><option value="bear">▼ Bearish (−1/−2)</option></select>
       <button id="btn-weights" class="ghost">⚖️ Weights</button>
     </div>
     <div id="weights" class="weights" hidden></div>
