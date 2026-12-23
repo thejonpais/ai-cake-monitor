@@ -180,6 +180,25 @@ function openDrawer(t){
   $('#drawer').classList.add('open');$('#drawer').setAttribute('aria-hidden','false');$('#scrim').hidden=false;$('#drawer').scrollTop=0;
 }
 function closeDrawer(){$('#drawer').classList.remove('open');$('#drawer').setAttribute('aria-hidden','true');$('#scrim').hidden=true}
+function publicDisclosuresHTML(){
+  const P=D.public_disclosures;if(!P||!(P.investors||[]).length)return'';
+  const S=P.sources||{};
+  const src=ids=>(ids||[]).map(id=>S[id]?`<a href="${esc(S[id].url)}" target="_blank" rel="noopener">${esc(S[id].label)}</a>`:'').filter(Boolean).join('<br>');
+  const tk=t=>t?`<span class="tk">${esc(t)}</span>`:'<span class="mut">AI credit</span>';
+  const cake=x=>x.in_cake?' <span class="pd-cake" title="In the AI Cake watchlist">🎂</span>':'';
+  const cls=st=>/sold|caution|short/i.test(st||'')?'TRIMMED':/hedged/i.test(st||'')?'ADDED':'HELD';
+  const rows=(list,withDate=true)=>(list||[]).map(x=>`<tr${x.ticker&&x.in_cake?` data-t="${esc(x.ticker)}"`:''}><td class="l">${tk(x.ticker)}${cake(x)}</td><td class="l"><span class="b ${cls(x.stance)}">${esc(x.stance)}</span></td>${withDate?`<td class="l num pd-dt">${esc(x.disclosed||'')}</td>`:''}<td class="l pd-d">${esc(x.detail||'')}</td>${withDate?`<td class="l pd-s">${src(x.sources)}</td>`:''}</tr>`).join('');
+  let h=`<section class="pd" id="pd-non13f"><div class="pd-head"><h2>${esc(P.section_title||'Public Disclosures (Non-13F)')}</h2><span class="b pd-noscore">Not in the 13F score</span></div><p class="mut">${esc(P.note||'')}</p>`;
+  P.investors.forEach(v=>{
+    h+=`<div class="card pd-card"><h3>${esc(v.name)} · ${esc(v.outlet||'')}</h3><p class="pd-sum">${esc(v.summary||'')}</p>
+     <h4 class="pd-h">Disclosed long positions</h4><div class="tablewrap pd-tw"><table class="mini"><thead><tr><th class="l">Ticker</th><th class="l">Stance</th><th class="l">Disclosed</th><th class="l">What he said</th><th class="l">Source</th></tr></thead><tbody>${rows(v.positions)}</tbody></table></div>
+     <h4 class="pd-h">Exits &amp; cautions</h4><div class="tablewrap pd-tw"><table class="mini"><thead><tr><th class="l">Ticker</th><th class="l">Stance</th><th class="l">Disclosed</th><th class="l">What he said</th><th class="l">Source</th></tr></thead><tbody>${rows(v.exits_cautions)}</tbody></table></div>`+
+     ((v.other_holdings||[]).length||(v.shorts_other||[]).length?`<div class="pd-other mut">${(v.other_holdings||[]).length?`<div><b>Other on-air holdings (outside AI Cake):</b> ${v.other_holdings.map(x=>esc(x.ticker)).join(', ')}</div>`:''}${(v.shorts_other||[]).length?`<div><b>Disclosed shorts (outside AI Cake):</b> ${v.shorts_other.map(x=>esc(x.ticker+' ('+x.stance.toLowerCase()+')')).join(', ')}</div>`:''}<div>Per ${src(['ontape-2026-12-21'])}</div></div>`:'')+
+     `</div>`;
+  });
+  h+=`<p class="foot">🎂 = in the AI Cake watchlist. Click a cake ticker to open its detail. Disclosures are as stated publicly on the dates shown and may have changed since; as of ${esc(P.as_of||'')}. Not SEC filings, not included in any score.</p></section>`;
+  return h;
+}
 function renderLegends(){
   const sel=state.inv;
   const summ=D.legends.map(l=>{const last=l.quarters[l.quarters.length-1];const cake=l.positions.filter(p=>p.shares>0);const cv=cake.reduce((a,p)=>a+p.value,0);
@@ -200,6 +219,7 @@ function renderLegends(){
      (l.positions.map(p=>{const s=D.stocks.find(x=>x.ticker===p.ticker);const H={};p.history.forEach(x=>H[x.period]=x);return `<tr data-t="${p.ticker}"><td class="l tk">${p.ticker}</td><td class="l mut">${esc(s?s.layer:'')}</td>${periods.map(pp=>{const x=H[pp];return `<td class="num">${x&&x.shares?sh(x.shares):'—'}${x&&x.call_shares?`<div class="mut">calls ${sh(x.call_shares)}</div>`:''}${x&&x.put_shares?`<div class="mut">puts ${sh(x.put_shares)}</div>`:''}</td>`}).join('')}
       <td class="l">${p.action?`<span class="b ${p.action}">${p.action}</span>`:''}</td><td class="num">${pct(p.pct_change_shares)}</td><td class="num">${money(p.value)}</td><td class="num">${isNum(p.pct_port)?p.pct_port.toFixed(2)+'%':''}</td><td class="l">${s?`<span class="b ${s._call}">${s._call} ${s._score.toFixed(0)}</span>`:''}</td></tr>`}).join('')||'<tr><td class="l" colspan="9">No AI Cake positions in the last 4 filings.</td></tr>')+'</tbody></table></div>';
   }
+  h+=publicDisclosuresHTML();
   $('#v-legends').innerHTML=h;
   $$('#v-legends .lchip,#v-legends tr[data-c]').forEach(b=>b.onclick=()=>{state.inv=b.dataset.c;renderLegends()});
   $$('#v-legends tr[data-t]').forEach(tr=>tr.onclick=()=>openDrawer(tr.dataset.t));
