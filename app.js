@@ -23,9 +23,14 @@ function gateOf(st,raw){
   if(raw==='Buy'&&st.quad.fit==='Headwind'){fin='Hold';why.push('Headwind gate: score clears Buy, but Quad Headwind names are capped at Hold')}
   else if(raw==='Buy'&&Q4()){fin='Watch';why.push('Quad 4 cap: meets the Buy score bar, held back while the Quad 4 overlay is active')}
   if(isRed(st)&&(fin==='Buy'||fin==='Watch')){fin='Hold';why.push(RED_FLAG_REASON)}
+  const p=st.price||{};
+  if(p.short_history_watch){
+    fin=isRed(st)?'Hold':'Watch';
+    why.push(`Insufficient history: ${p.bars} trading sessions; 50-day EMA needs 50, 3M relative strength vs QQQ needs 64, and 200-day EMA needs 200. Unavailable indicators are N/A and their pillars use neutral 50 in the composite. Final call is ${fin} until history is sufficient.`);
+  }
   return [fin,why.length?why.join('; '):null];
 }
-const gateTag=s=>{if(!s._gate)return'';const t=[];if(/Headwind gate/.test(s._gate))t.push('Headwind gate');if(/Quad 4 cap/.test(s._gate))t.push('Quad 4 cap');if(/red-flag cap/.test(s._gate))t.push('⚑ Red-flag cap');return t.join(' + ')};
+const gateTag=s=>{if(!s._gate)return'';const t=[];if(/Headwind gate/.test(s._gate))t.push('Headwind gate');if(/Quad 4 cap/.test(s._gate))t.push('Quad 4 cap');if(/red-flag cap/.test(s._gate))t.push('⚑ Red-flag cap');if(/Insufficient history/.test(s._gate))t.push('Insufficient history');return t.join(' + ')};
 const pilVal=(st,k)=>{const v=st.pillars[k];return isNum(v)?v:50};
 const scoreOf=st=>{let n=0,d=0;for(const [k] of PILLARS){n+=pilVal(st,k)*W[k];d+=W[k]}return d?n/d:0};
 const color=s=>s>=TH.buy?'var(--buy)':s>=TH.hold?'var(--hold)':'var(--sell)';
@@ -68,7 +73,7 @@ function renderKpis(rows){
   const cur=$('#f-ema')?$('#f-ema').value:'';
   const emaCard=`<div class="kpi kpi-ema" id="kpi-ema"><div class="k">200-day EMA breadth</div><div class="ema-pills">
     <button class="ema-pill above ${cur==='above'?'on':''}" data-ema="above" aria-pressed="${cur==='above'}" title="Show tickers above their 200-day EMA (click again to show all)"><b>${ab}</b><span>▲ Above</span></button>
-    <button class="ema-pill below ${cur==='below'?'on':''}" data-ema="below" aria-pressed="${cur==='below'}" title="Show tickers below their 200-day EMA (click again to show all)"><b>${all.length-ab}</b><span>▼ Below</span></button>
+    <button class="ema-pill below ${cur==='below'?'on':''}" data-ema="below" aria-pressed="${cur==='below'}" title="Show tickers below their 200-day EMA (click again to show all)"><b>${all.filter(s=>s.price.side200==='below').length}</b><span>▼ Below</span></button>
    </div><div class="n">${cur?`Showing ${cur} only · click again for all`:'tap Above / Below to filter'}</div></div>`;
   $('#kpis').innerHTML=k('Tickers',all.length,'5 AI Cake layers')+emaCard+
    k('Buy · Watch · Hold · Sell',`<span style="color:var(--buy)">${c.Buy}</span> · <span style="color:var(--watch)">${c.Watch}</span> · <span style="color:var(--hold)">${c.Hold}</span> · <span style="color:var(--sell)">${c.Sell}</span>`,'7-pillar score (Catalyst 10%) + gates')+
@@ -136,8 +141,8 @@ function renderTable(){
     return `<tr data-t="${s.ticker}">
     <td class="l"><div class="tk">${s.ticker}${s.consensus8?' <span title="Consensus-8 priority" class="mut">★</span>':''}${invNote}</div><div class="nm">${esc(s.name)}</div></td>
     <td class="l mut">${esc(s.layer)}</td><td class="num">${f(p.close)}</td><td class="num">${pct(p.chg_1d_pct)}</td>
-    <td class="num">${pct(p.dist200_pct)}${p.ema_immature?' <span class="mut" title="Fewer than 200 sessions">*</span>':''}</td><td class="num">${f(p.ema200)}</td><td class="num">${f(p.ema50)}</td><td class="num">${f(p.ema20)}</td>
-    <td class="l"><span class="b ${p.trend50_200}">${p.trend50_200==='golden'?'Golden':'Death'}</span></td><td>${rsiB(p.rsi14)}</td>
+    <td class="num">${p.short_history_watch?'<span class="mut" title="Insufficient history">Insufficient history</span>':pct(p.dist200_pct)}${p.ema_immature?' <span class="mut" title="Fewer than 200 sessions">*</span>':''}</td><td class="num">${f(p.ema200)}</td><td class="num">${f(p.ema50)}</td><td class="num">${f(p.ema20)}</td>
+    <td class="l">${p.short_history_watch&&!p.trend50_200?'<span class="mut">N/A</span>':`<span class="b ${p.trend50_200}">${p.trend50_200==='golden'?'Golden':'Death'}</span>`}</td><td>${rsiB(p.rsi14)}</td>
     <td class="num ${p.macd_hist>=0?'pos':'neg'}">${f(p.macd_hist,2)}</td><td class="num">${pct(p.from_hi52_pct)}</td>
     <td class="num">${f(st.beta_yahoo??p.beta_1y_calc,2)}</td>
     <td class="l">${st.rating_key?esc(RATING[st.rating_key]||st.rating_key):'N/A'} <span class="mut">${isNum(st.analysts)?'('+st.analysts+')':''}</span></td>
@@ -155,8 +160,8 @@ function spark(p){
   const c=p.spark||[],e=p.spark_ema200||[];if(c.length<2)return'';
   const all=[...c,...e].filter(isNum),mn=Math.min(...all),mx=Math.max(...all),w=600,h=120;
   const pt=(a)=>a.map((v,i)=>isNum(v)?`${(i/(a.length-1)*w).toFixed(1)},${(h-6-(v-mn)/(mx-mn||1)*(h-12)).toFixed(1)}`:null).filter(Boolean).join(' ');
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline fill="none" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="4 3" points="${pt(e)}"/><polyline fill="none" stroke="${c[c.length-1]>=e[e.length-1]?'#4ade80':'#f87171'}" stroke-width="2" points="${pt(c)}"/></svg>
-  <div class="mut" style="font-size:11.5px">Last ${c.length} sessions: close (solid) vs 200-day EMA (dashed purple). Range ${f(mn)}–${f(mx)}.</div>`;
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline fill="none" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="4 3" points="${pt(e)}"/><polyline fill="none" stroke="${p.short_history_watch?'#93c5fd':c[c.length-1]>=e[e.length-1]?'#4ade80':'#f87171'}" stroke-width="2" points="${pt(c)}"/></svg>
+  <div class="mut" style="font-size:11.5px">Last ${c.length} sessions: ${p.short_history_watch?'close (200-day EMA: insufficient history)':'close (solid) vs 200-day EMA (dashed purple)'}. Range ${f(mn)}–${f(mx)}.</div>`;
 }
 // ---------------- Catalyst swarm (model v3: 10% 7th pillar + red-flag cap at Hold) ----------------
 const hasCat=()=>!!(D.catalyst_swarm&&D.stocks.some(s=>s.catalyst));
@@ -199,7 +204,9 @@ function renderCatalyst(){
    +'<p class="foot cat-foot">Sentiment −2 to +2 from public headlines and SEC filings, summarized by an LLM. Click a ticker to open its detail; source links open in a new tab. Model v3: sentiment feeds the Catalyst pillar (10% of the score; −2 → 0, −1 → 25, 0 → 50, +1 → 75, +2 → 100), and an active red flag caps Buy/Watch at Hold. Research only.</p></div>';
 }
 function catalystCard(s){
-  const c=s.catalyst;if(!c||!D.catalyst_swarm)return'';
+  const c=s.catalyst;
+  if(!c&&D.catalyst_swarm&&s.added_date)return `<div class="card catcard" style="margin-top:10px"><h3>Catalyst swarm</h3><p class="cats">Not yet analyzed: added after the latest catalyst swarm run. Model v3: Catalyst pillar ${isNum(s.pillars.catalyst)?s.pillars.catalyst.toFixed(0):'50'} / 100 (neutral) until the next run.</p></div>`;
+  if(!c||!D.catalyst_swarm)return'';
   const C=D.catalyst_swarm;
   return '<div class="card catcard '+(c.red_flag?'flag':'')+'" style="margin-top:10px"><h3>Catalyst swarm <span class="mut" style="text-transform:none;letter-spacing:0">· run '+esc(C.run_started_et||'')+'</span></h3>'
    +'<div class="catb"><span class="cb '+scls(c.sentiment_score)+'">sentiment '+sgn(c.sentiment_score)+'</span>'+(c.red_flag?'<span class="b rf-b">⚑ Red flag</span>':'<span class="mut" style="font-size:12px">no red flag</span>')+'<span class="mut" style="font-size:12px">confidence '+conf(c.confidence)+'</span></div>'
@@ -221,16 +228,16 @@ function openDrawer(t){
   <div class="dr-actions"><button class="share-btn" id="btn-share-tk" data-tk="${s.ticker}">📤 Share Ticker Card (PNG)</button><button class="share-btn ghost" id="btn-copy-tk" data-tk="${s.ticker}">📋 Copy X Post</button></div>
   ${s._gate?`<div class="gatebox"><b>${esc(gateTag(s))}</b>: score-only call <span class="b ${s._raw}">${s._raw}</span> → final <span class="b ${s._call}">${s._call}</span>. ${esc(s._gate)}</div>`:`<div class="mut" style="font-size:12px">Score-only call: <span class="b ${s._raw}">${s._raw}</span> · no regime gate applied.</div>`}
   <div class="mut" style="margin:4px 0 6px">${esc(s.layer)}${s.secondary_layers.length?' (also '+s.secondary_layers.map(esc).join(', ')+')':''} · ${esc(st.sector||'N/A')} / ${esc(st.industry||'N/A')} · ${esc(s.notes||'')}</div>
-  <div class="card"><h3>Score breakdown (your weights)</h3>${PILLARS.map(([k,n])=>{const v=pilVal(s,k);return `<div class="pil" data-pil="${k}"><span>${n}${k==='catalyst'&&isRed(s)?' <span class="rf" title="Catalyst red flag">⚑</span>':''}</span><span class="bar"><i style="width:${Math.max(2,v)}%;background:${color(v)}"></i></span><b class="num">${v.toFixed(0)}</b><span class="mut">w ${W[k]}</span></div>`}).join('')}
+  <div class="card"><h3>Score breakdown (your weights)</h3>${PILLARS.map(([k,n])=>{const v=pilVal(s,k);return `<div class="pil" data-pil="${k}"><span>${n}${s.price.short_history_watch&&!isNum(s.pillars[k])?' <span class="mut">(insufficient history; neutral)</span>':''}${k==='catalyst'&&isRed(s)?' <span class="rf" title="Catalyst red flag">⚑</span>':''}</span><span class="bar"><i style="width:${Math.max(2,v)}%;background:${color(v)}"></i></span><b class="num">${v.toFixed(0)}</b><span class="mut">w ${W[k]}</span></div>`}).join('')}
    <div class="mut" style="font-size:12px">Composite ${s._score.toFixed(1)} (default-weight score ${s.score.toFixed(1)} → ${s.call}). Buy ≥${TH.buy}, Hold ${TH.hold}–${TH.buy-0.1}, Sell &lt;${TH.hold}, then regime gates and the catalyst red-flag cap.</div>
-   <div class="kv" style="margin-top:6px"><span>3M return vs QQQ</span><span>${s.rs?`${f(s.rs.ret_3m_pct,1)}% vs ${f(s.rs.qqq_ret_3m_pct,1)}% = ${f(s.rs.rs_3m_pct,1)} pts · percentile ${f(s.pillars.rs,0)}`:'N/A'}</span><span>Street raw → percentile</span><span>${f(s.pillars.street_raw,1)} → ${f(s.pillars.street,0)}</span></div></div>
+   <div class="kv" style="margin-top:6px"><span>3M return vs QQQ</span><span>${s.rs&&s.rs.status==='insufficient history'?'N/A — insufficient history · neutral pillar 50':s.rs?`${f(s.rs.ret_3m_pct,1)}% vs ${f(s.rs.qqq_ret_3m_pct,1)}% = ${f(s.rs.rs_3m_pct,1)} pts · percentile ${f(s.pillars.rs,0)}`:'N/A'}</span><span>Street raw → percentile</span><span>${f(s.pillars.street_raw,1)} → ${f(s.pillars.street,0)}</span></div></div>
   ${catalystCard(s)}
   <div class="card" style="margin-top:10px"><h3>Price vs 200-day EMA</h3>${spark(p)}</div>
   <div class="grid2">
-   <div class="card"><h3>EMAs (as of ${p.asof})</h3><div class="kv"><span>200-day EMA</span><span>${f(p.ema200)} (${p.dist200_pct>=0?'+':''}${f(p.dist200_pct,2)}%)</span><span>50-day EMA</span><span>${f(p.ema50)} (${p.dist50_pct>=0?'+':''}${f(p.dist50_pct,2)}%)</span><span>20-day EMA</span><span>${f(p.ema20)} (${p.dist20_pct>=0?'+':''}${f(p.dist20_pct,2)}%)</span>
-    <span>Side / last 200 cross</span><span>${p.side200} · ${p.last_cross200||'—'}${isNum(p.sessions_since_cross200)?' '+p.sessions_since_cross200+' sess ago':''}</span><span>50/200 trend</span><span>${p.trend50_200==='golden'?'Golden':'Death'}${isNum(p.sessions_since_cross50_200)?' · '+p.sessions_since_cross50_200+' sess':''}</span>
+   <div class="card"><h3>EMAs (as of ${p.asof})</h3><div class="kv">${[200,50,20].map(n=>`<span>${n}-day EMA</span><span>${p.short_history_watch&&!isNum(p['ema'+n])?'N/A — insufficient history':`${f(p['ema'+n])} (${p['dist'+n+'_pct']>=0?'+':''}${f(p['dist'+n+'_pct'],2)}%)`}</span>`).join('')}
+    <span>Side / last 200 cross</span><span>${p.side200||'N/A'} · ${p.last_cross200||'—'}${isNum(p.sessions_since_cross200)?' '+p.sessions_since_cross200+' sess ago':''}</span><span>50/200 trend</span><span>${p.short_history_watch&&!p.trend50_200?'N/A':p.trend50_200==='golden'?'Golden':'Death'}${isNum(p.sessions_since_cross50_200)?' · '+p.sessions_since_cross50_200+' sess':''}</span>
     <span>Watch state.json</span><span>${f(s.state.ema_200)} · ${esc(s.state.side||'')} · cross ${esc(s.state.new_cross||'none')}</span>${p.ema_immature?'<span>Note</span><span>EMA immature ('+p.bars+' bars)</span>':''}</div></div>
-   <div class="card"><h3>Technicals</h3><div class="kv"><span>RSI 14</span><span>${f(p.rsi14,1)} ${s.rsi_zone}</span><span>MACD / signal</span><span>${f(p.macd,2)} / ${f(p.macd_signal,2)}</span><span>MACD histogram</span><span>${f(p.macd_hist,2)} (prev ${f(p.macd_hist_prev,2)})</span><span>52W high / low</span><span>${f(p.hi52)} / ${f(p.lo52)}</span><span>From 52W high</span><span>${f(p.from_hi52_pct,1)}%</span><span>1M / 3M</span><span>${f(p.chg_1m_pct,1)}% / ${f(p.chg_3m_pct,1)}%</span><span>Beta Yahoo / 1y calc</span><span>${f(st.beta_yahoo)} / ${f(p.beta_1y_calc)}</span></div></div>
+   <div class="card"><h3>Technicals</h3><div class="kv"><span>RSI 14</span><span>${f(p.rsi14,1)} ${s.rsi_zone}</span><span>MACD / signal</span><span>${f(p.macd,2)} / ${f(p.macd_signal,2)}</span><span>MACD histogram</span><span>${f(p.macd_hist,2)} (prev ${f(p.macd_hist_prev,2)})</span><span>52W high / low</span><span>${f(p.hi52)} / ${f(p.lo52)}</span><span>From 52W high</span><span>${f(p.from_hi52_pct,1)}%</span><span>1M / 3M</span><span>${f(p.chg_1m_pct,1)}% / ${p.short_history_watch&&!isNum(p.chg_3m_pct)?'N/A':f(p.chg_3m_pct,1)+'%'}</span><span>Beta Yahoo / 1y calc</span><span>${f(st.beta_yahoo)} / ${f(p.beta_1y_calc)}</span></div></div>
    <div class="card"><h3>Wall Street</h3><div class="kv"><span>Consensus</span><span>${st.rating_key?esc(RATING[st.rating_key]||st.rating_key):'N/A'}${isNum(st.rating_mean)?' ('+st.rating_mean.toFixed(2)+')':''}</span><span>Analysts</span><span>${st.analysts??'N/A'}</span><span>Avg target</span><span>${isNum(st.target_mean)?f(st.target_mean):'N/A'}</span><span>Implied upside</span><span>${isNum(st.upside_pct)?(st.upside_pct>=0?'+':'')+st.upside_pct.toFixed(1)+'%':'N/A'}</span><span>Target low / high</span><span>${isNum(st.target_low)?f(st.target_low):'N/A'} / ${isNum(st.target_high)?f(st.target_high):'N/A'}</span>
     ${rc?`<span>SB / B / H / S / SS</span><span>${rc.strongBuy} / ${rc.buy} / ${rc.hold} / ${rc.sell} / ${rc.strongSell}</span>`:''}<span>Fwd P/E</span><span>${f(st.forward_pe,1)}</span><span>Op. margin</span><span>${isNum(st.operating_margin)?(st.operating_margin*100).toFixed(1)+'%':'N/A'}</span><span>Fetched</span><span>${esc(st.fetched)}</span></div></div>
    <div class="card"><h3>Next quad: Quad ${D.quad.next.quad} fit</h3><div><span class="b ${q.fit}">${q.fit}</span> <b class="num">${q.score}</b>/100</div><ul class="why">${q.rationale.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>
@@ -859,7 +866,7 @@ function renderFiveLayerCanvas(){
   // Footer watermark
   ctx.strokeStyle='#24304a';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(48,608);ctx.lineTo(Wc-48,608);ctx.stroke();
   ctx.fillStyle='#8c98b0';ctx.font='500 15px -apple-system,sans-serif';
-  ctx.fillText('14 Superinvestors 13F  ·  63-Ticker Catalyst Swarm  ·  Research Only',48,642);
+  ctx.fillText('14 Superinvestors 13F  ·  64-Ticker Catalyst Swarm  ·  Research Only',48,642);
   ctx.fillStyle='#6ea8ff';ctx.font='700 16px ui-monospace,monospace';ctx.textAlign='right';
   ctx.fillText('thejonpais.github.io/ai-cake-monitor',Wc-48,642);
   ctx.textAlign='left';
@@ -959,7 +966,7 @@ function copyFiveLayerPost(){
   if(!D)return;
   const rot=computeLayerRotation();
   const lines=rot.map(x=>`• ${x.layer}: ${isNum(x.avg1m)?(x.avg1m>=0?'+':'')+x.avg1m.toFixed(1)+'%':'N/A'} 1M | Top: ${x.top?x.top.ticker+' ('+x.top._score.toFixed(1)+' '+x.top._call+')':'N/A'}`);
-  const txt=`AI Cake Monitor · 5-Layer Rotation (${D.market_close_asof})\n\n${lines.join('\n')}\n\n63 tickers · 7-pillar v3 model · 14 superinvestors 13F\nhttps://thejonpais.github.io/ai-cake-monitor/`;
+  const txt=`AI Cake Monitor · 5-Layer Rotation (${D.market_close_asof})\n\n${lines.join('\n')}\n\n${D.stocks.length} tickers · 7-pillar v3 model · 14 superinvestors 13F\nhttps://thejonpais.github.io/ai-cake-monitor/`;
   copyText(txt,'Copied 5-Layer X post!');
 }
 function shareTickerCard(ticker){
@@ -971,7 +978,7 @@ function copyTickerPost(ticker){
   const s=D&&D.stocks.find(x=>x.ticker===ticker);if(!s)return;
   const p=s.price||{};
   const cat=s.catalyst&&s.catalyst.catalyst_summary?('\nCatalyst ('+sgn(s.catalyst.sentiment_score)+(s.catalyst.red_flag?' ⚑ Red Flag':'')+'): '+s.catalyst.catalyst_summary.slice(0,140)):'';
-  const txt=`$${s.ticker} (${s.name}) — AI Cake Monitor (${D.market_close_asof})\nLayer: ${s.layer} | Close: $${f(p.close)} (${isNum(p.chg_1m_pct)?(p.chg_1m_pct>=0?'+':'')+p.chg_1m_pct.toFixed(1)+'% 1M':'N/A'})\nv3 Score: ${s._score.toFixed(1)}/100 → ${s._call}${s._gate?' ('+gateTag(s)+')':''}${cat}\n\nLive 63-ticker model: https://thejonpais.github.io/ai-cake-monitor/`;
+  const txt=`$${s.ticker} (${s.name}) — AI Cake Monitor (${D.market_close_asof})\nLayer: ${s.layer} | Close: $${f(p.close)} (${isNum(p.chg_1m_pct)?(p.chg_1m_pct>=0?'+':'')+p.chg_1m_pct.toFixed(1)+'% 1M':'N/A'})\nv3 Score: ${s._score.toFixed(1)}/100 → ${s._call}${s._gate?' ('+gateTag(s)+')':''}${cat}\n\nLive ${D.stocks.length}-ticker model: https://thejonpais.github.io/ai-cake-monitor/`;
   copyText(txt,'Copied '+s.ticker+' X post!');
 }
 
